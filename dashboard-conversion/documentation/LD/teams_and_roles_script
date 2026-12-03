@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# ld-export.sh — exports LaunchDarkly custom roles + teams (no member emails)
+set -euo pipefail
+
+BASE="https://app.launchdarkly.com"
+read -rsp "LD API token: " TOKEN; echo
+
+ld_get() { curl -fsS -H "Authorization: $TOKEN" "$BASE$1"; }
+
+# Follow _links.next and collect every item into one JSON array
+get_all() {
+  local path="$1" tmp; tmp=$(mktemp)
+  echo '[]' > "$tmp"
+  while [[ -n "$path" ]]; do
+    resp=$(ld_get "$path")
+    jq -s '.[0] + .[1].items' "$tmp" <(echo "$resp") > "$tmp.new" && mv "$tmp.new" "$tmp"
+    path=$(echo "$resp" | jq -r '._links.next.href // empty')
+  done
+  cat "$tmp"; rm -f "$tmp"
+}
+
+# Custom roles (with full policy statements)
+get_all "/api/v2/roles?limit=50" > ld-roles.json
+
+# Teams: list keys, then fetch each fully expanded (members excluded)
+get_all "/api/v2/teams?limit=100" | jq -r '.[].key' | while read -r key; do
+  ld_get "/api/v2/teams/$key?expand=roles,roleAttributes,projects,maintainers"
+done | jq -s '.' > ld-teams.json
+
+echo "Exported $(jq length ld-roles.json) roles, $(jq length ld-teams.json) teams"
