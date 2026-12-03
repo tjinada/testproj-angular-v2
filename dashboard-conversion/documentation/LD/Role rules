@@ -1,0 +1,43 @@
+PROD: Update Targeting
+prod-update-targeting
+
+[
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:flag/*"],
+    "actions": [
+      "copyFlagConfigFrom", "copyFlagConfigTo", "createApprovalRequest",
+      "updateExpiringTargets", "updateFallthrough", "updateFeatureWorkflows",
+      "updateOffVariation", "updateOn", "updatePrerequisites",
+      "updateReleasePhaseStatus", "updateRules", "updateScheduledChanges",
+      "updateTargets"
+    ]
+  },
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:segment/*"],
+    "actions": [
+      "createApprovalRequest", "updateExcluded", "updateExpiringTargets",
+      "updateIncluded", "updateRules", "updateScheduledChanges"
+    ]
+  },
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:aiconfig/*"],
+    "actions": ["updateAIConfigTargeting"]
+  }
+]
+
+
+PROD: Approve Changes
+
+[
+  {
+    "effect": "allow",
+    "resources": [
+      "proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:flag/*",
+      "proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:segment/*"
+    ],
+    "actions": ["reviewApprovalRequest", "applyApprovalRequest"]
+  }
+]
