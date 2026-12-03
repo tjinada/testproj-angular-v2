@@ -75,3 +75,23 @@ Can edit flag variation values and JSON schema. Changes apply to ALL environment
     ]
   }
 ]
+
+PROD: Business Update Targeting
+Description: Can toggle and update targeting on PROD flags tagged businessActionable. Cannot edit variations, flag settings, or anything outside PROD.
+
+
+
+[
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:flag/*;businessActionable"],
+    "actions": [
+      "updateOn",
+      "updateTargets",
+      "updateRules",
+      "updateFallthrough",
+      "updateScheduledChanges",
+      "createApprovalRequest"
+    ]
+  }
+]
