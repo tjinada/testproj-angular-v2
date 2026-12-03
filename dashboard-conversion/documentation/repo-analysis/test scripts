@@ -8,3 +8,7 @@ git ls-tree -r origin/release/r95 -- "$F"
 
 # but the commit that added it IS an ancestor of r95
 git merge-base --is-ancestor <add-commit-sha> origin/release/r95 && echo "in r95 history"
+
+git log --all --diff-filter=A --format='%ad %h %an' --date=short -- 'plugins/@capacitor-bmo/inappbrowser/ios/CardIOSDK/libopencv_imgproc.a' | tail -1
+
+git log --all --diff-filter=AD --name-status --format='%ad %h %an' --date=short -- 'plugins/@capacitor-bmo/inappbrowser/ios/CardIOSDK/libopencv_imgproc.a'
