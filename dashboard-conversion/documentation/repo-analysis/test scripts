@@ -1,0 +1,10 @@
+F='plugins/@capacitor-bmo/inappbrowser/ios/CardIOSDK/libopencv_imgproc.a'
+
+# when it was added (A) and deleted (D)
+git log --all --oneline --name-status --diff-filter=AD -- "$F"
+
+# not in r95's current snapshot (prints nothing)
+git ls-tree -r origin/release/r95 -- "$F"
+
+# but the commit that added it IS an ancestor of r95
+git merge-base --is-ancestor <add-commit-sha> origin/release/r95 && echo "in r95 history"
