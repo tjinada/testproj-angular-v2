@@ -41,3 +41,37 @@ PROD: Approve Changes
     "actions": ["reviewApprovalRequest", "applyApprovalRequest"]
   }
 ]
+
+update-flag-variations
+
+Update Flag Variations
+
+Can edit flag variation values and JSON schema. Changes apply to ALL environments, including PROD.
+
+ [
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/*:flag/*"],
+    "actions": [
+      "updateFlagVariations",
+      "updateVariationJsonSchema",
+      "updateFlagDefaultVariations"
+    ]
+  }
+]
+
+
+[
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/*:flag/*"],
+    "actions": [
+      "createFlag", "cloneFlag",
+      "updateName", "updateDescription", "updateMaintainer",
+      "updateTemporary", "updateDeprecated", "updateTags",
+      "updateFlagCustomProperties",
+      "createFlagLink", "updateFlagLink", "deleteFlagLink",
+      "manageFlagFollowers"
+    ]
+  }
+]
