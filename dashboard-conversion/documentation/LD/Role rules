@@ -1,3 +1,6 @@
+Create flags and edit flag settings across all environments. No variation, toggle, or targeting changes.Create 
+
+
 PROD: Update Targeting
 prod-update-targeting
 
@@ -34,10 +37,12 @@ PROD: Approve Changes
 [
   {
     "effect": "allow",
-    "resources": [
-      "proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:flag/*",
-      "proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:segment/*"
-    ],
+    "resources": ["proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:flag/*"],
+    "actions": ["reviewApprovalRequest", "applyApprovalRequest"]
+  },
+  {
+    "effect": "allow",
+    "resources": ["proj/${roleAttribute/projects}:env/${roleAttribute/prod-environments}:segment/*"],
     "actions": ["reviewApprovalRequest", "applyApprovalRequest"]
   }
 ]
