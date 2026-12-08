@@ -7,3 +7,6 @@ curl -s -X POST \
     "key": "QA1",
     "hostname": "olb.qa1.example.com"
   }'
+
+  curl -s "https://app.launchdarkly.com/api/v2/flags/CDB?env=qa&limit=100&offset=0" \
+  -H "Authorization: $LD_API_TOKEN"
