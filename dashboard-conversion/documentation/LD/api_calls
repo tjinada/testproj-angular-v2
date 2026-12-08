@@ -1,0 +1,9 @@
+curl -s -X POST \
+  "https://app.launchdarkly.com/api/v2/projects/$PROJECT_KEY/environments/$ENV_KEY/flags/evaluate" \
+  -H "Authorization: $LD_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "kind": "environment",
+    "key": "QA1",
+    "hostname": "olb.qa1.example.com"
+  }'
