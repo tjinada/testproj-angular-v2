@@ -1,0 +1,527 @@
+<div class="dashboard-container">
+  <div class="dashboard-context" role="note" aria-label="Environments dashboard overview">
+    <p>Environment deployment status and release visibility</p>
+  </div>
+
+  <!-- Header Section -->
+  <div class="dashboard-header">
+    <div class="header-content">
+      <!-- Search Bar Section -->
+      <div class="search-container">
+        <div class="search-input-wrapper">
+          <i class="bi bi-search search-icon" aria-hidden="true"></i>
+          <input 
+            type="text" 
+            class="search-input"
+            placeholder="Search by name, version, status, branch, allocation..."
+            [(ngModel)]="searchQuery"
+            #searchInput>
+          @if (searchQuery) {
+            <button 
+              type="button" 
+              class="search-clear-btn"
+              aria-label="Clear search"
+              (click)="clearSearch(); searchInput.focus()"
+              title="Clear search">
+              <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+          }
+        </div>
+        @if (searchQuery) {
+          <div class="search-results-info">
+            Showing {{ sortedEnvironments.length }} of {{ dashboardData?.qa_environments?.length || 0 }} environments
+          </div>
+        }
+      </div>
+      <div class="header-actions">
+        <div class="header-action-buttons">
+          @if (sortedEnvironments.length > 0) {
+            @if (areAllVisibleEnvironmentsCollapsed) {
+              <button
+                class="btn btn-secondary"
+                [disabled]="isLoading"
+                (click)="expandAll()"
+                title="Expand all sections">
+                <i class="bi bi-arrows-expand"></i>
+                Expand All
+              </button>
+            } @else {
+              <button
+                class="btn btn-secondary"
+                [disabled]="isLoading"
+                (click)="collapseAll()"
+                title="Collapse all sections">
+                <i class="bi bi-arrows-collapse"></i>
+                Collapse All
+              </button>
+            }
+          }
+
+          <button
+            class="btn btn-primary"
+            [disabled]="isLoading"
+            (click)="loadData()">
+            <i class="bi bi-arrow-repeat"></i>
+            Refresh
+          </button>
+        </div>
+      </div>
+    </div>
+    @if (lastUpdated) {
+      <div class="header-meta">
+        <div class="last-updated">
+          Last updated: {{ lastUpdated }}
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Loading State -->
+  @if (isLoading && !dashboardData) {
+    <div class="loading-container">
+      <div class="loading-spinner"></div>
+      <p>Loading environment data...</p>
+    </div>
+  }
+
+  <!-- Error State -->
+  @if (error) {
+    <div class="error-container">
+      <div class="error-card">
+        <i class="icon-error"></i>
+        <h3>Failed to load environment data</h3>
+        <p>{{ error }}</p>
+        <button class="retry-btn" (click)="loadData()">Retry</button>
+      </div>
+    </div>
+  }
+
+  <!-- Main Dashboard Content -->
+  @if (!isLoading || dashboardData) {
+    <div class="dashboard-content">
+    
+      <!-- Empty State -->
+      @if (sortedEnvironments.length === 0 && !isLoading) {
+        <div class="empty-state">
+          <div class="empty-card">
+            <i class="icon-info"></i>
+            <h3>No environment data available</h3>
+            <p>🚀 Looks like our environments are playing hide and seek! Drop the Platform Team a line and they'll help wrangle them back! 🕵️‍♂️</p>
+          </div>
+        </div>
+      }
+
+      <!-- Environment Cards Grid -->
+      @if (sortedEnvironments.length > 0) {
+        <div class="environments-grid">
+          @for (envName of sortedEnvironments; track trackEnvironment($index, envName)) {
+            <div 
+              class="environment-card" 
+              [attr.data-env]="envName">
+        
+        <!-- Environment Header -->
+        <div class="env-header" (click)="toggleCollapse(envName)" role="button" [attr.aria-expanded]="!isCollapsed(envName)">
+          <!-- Collapse Toggle -->
+          <div class="collapse-toggle">
+            <i class="bi" [class.bi-chevron-down]="!isCollapsed(envName)" [class.bi-chevron-right]="isCollapsed(envName)"></i>
+          </div>
+          <div class="env-left">
+            <div class="env-name">
+              <h2>{{ envName }}</h2>
+            </div>
+            @if (getEnvironment(envName); as env) {
+              <div class="env-tags">
+                @if (env.sit_env && env.sit_env !== 'NA') {
+                  <span class="tag">SIT env - {{ env.sit_env }}</span>
+                }
+                @if (env.isam_env && env.isam_env !== 'NA') {
+                  <span class="tag">ISAM - {{ env.isam_env }}</span>
+                }
+                @if (env.env_allocation && env.env_allocation !== 'NA') {
+                  <span class="tag">Allocation - {{ env.env_allocation }}</span>
+                }
+              </div>
+            }
+          </div>
+
+          <!-- Deployment Status in Header -->
+          @if (getEnvironment(envName); as env) {
+            <div class="env-status">
+              @if (env.ui_deployment_status || env.bos_deployment_status) {
+                <div class="header-status-container">
+                  <!-- UI Status -->
+                  @if (env.ui_deployment_status) {
+                    <div class="header-status-row">
+                      <span class="status-badge status-{{ getStatusClass(env.ui_deployment_status) }}">
+                        UI: {{ formatStatusText(env.ui_deployment_status) }}
+                      </span>
+                    </div>
+                  }
+
+                  <!-- BOS Status -->
+                  @if (env.bos_deployment_status) {
+                    <div class="header-status-row">
+                      <span class="status-badge status-{{ getStatusClass(env.bos_deployment_status) }}">
+                        BOS: {{ formatStatusText(env.bos_deployment_status) }}
+                      </span>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+          <!-- Content Grid -->
+          @if (!isCollapsed(envName)) {
+          @if (getEnvironment(envName); as env) {
+            <div class="content-grid">
+            <!-- UI Version Column -->
+            <div class="content-column">
+              <h4>CDB UI Version</h4>
+              <div class="version-info">
+                @if (env.ui_version && env.ui_version !== 'NA') {
+                  <a [href]="env.ui_build_job + '?buildId=' + env.ui_build_number" target="_blank" rel="noopener noreferrer" class="version-link">{{ env.ui_version }}</a>
+                } @else {
+                  <span class="na-value">Not Available</span>
+                }
+                
+                <div class="version-details">
+                  @if (env.ui_deployment_branch && env.ui_deployment_branch !== 'NA') {
+                    <span class="branch-tag">
+                      @if (env.ui_deployment_branch === 'Overridden_By_Platform') {
+                        {{ env.ui_deployment_branch }}
+                      } @else {
+                        <a [href]="'https://github.com/BMO-Prod/CDB_63623/tree/' + env.ui_deployment_branch" target="_blank" rel="noopener noreferrer">{{ env.ui_deployment_branch }}</a>
+                      }
+                    </span>
+                  }
+                  @if (env.ui_deployment_timestamp && env.ui_deployment_timestamp !== 'NA') {
+                    <div class="deployment-timestamp">
+                      Last deployed: {{ formatTimestamp(env.ui_deployment_timestamp) }}
+                    </div>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <!-- BOS Version Column -->
+            <div class="content-column">
+              <h4>CDB BOS Version</h4>
+              <div class="version-info">
+                @if (env.bos_version && env.bos_version !== 'NA') {
+                  <a [href]="env.bos_build_job + '?buildId=' + env.bos_build_number" target="_blank" rel="noopener noreferrer" class="version-link">{{ env.bos_version }}</a>
+                } @else {
+                  <span class="na-value">Not Available</span>
+                }
+                
+                <div class="version-details">
+                  @if (env.bos_deployment_branch && env.bos_deployment_branch !== 'NA') {
+                    <span class="branch-tag">
+                      @if (env.bos_deployment_branch === 'Overridden_By_Platform') {
+                        {{ env.bos_deployment_branch }}
+                      } @else {
+                        <a [href]="'https://github.com/BMO-Prod/OnlineBanking_734/tree/' + env.bos_deployment_branch" target="_blank" rel="noopener noreferrer">{{ env.bos_deployment_branch }}</a>
+                      }
+                    </span>
+                  }
+                  @if (env.bos_deployment_timestamp && env.bos_deployment_timestamp !== 'NA') {
+                    <div class="deployment-timestamp">
+                      Last deployed: {{ formatTimestamp(env.bos_deployment_timestamp) }}
+                    </div>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <!-- Deployment Links & Schedule Column -->
+            <div class="content-column status-column">
+              <h4>Deployment Links & Schedule</h4>
+              <div class="status-info">
+                <!-- UI Deployment Link -->
+                @if (env.ui_deployment_job) {
+                  <div class="status-group">
+                    <a [href]="env.ui_deployment_job" target="_blank" rel="noopener noreferrer" class="status-link">Latest {{ envName }} CDB UI deployment</a>
+                  </div>
+                }
+
+                <!-- BOS Deployment Link -->
+                @if (env.bos_deployment_job) {
+                  <div class="status-group">
+                    <a [href]="env.bos_deployment_job" target="_blank" rel="noopener noreferrer" class="status-link">Latest {{ envName }} CDB BOS deployment</a>
+                  </div>
+                }
+
+                <!-- Schedule -->
+                @if (env.deployment_times && env.deployment_times !== 'NA') {
+                  <div
+                    class="schedule-info"
+                    [class.schedule-info-no-links]="!env.ui_deployment_job && !env.bos_deployment_job">
+                    Deployment schedule: {{ env.deployment_times }}
+                  </div>
+                }
+              </div>
+            </div>
+            </div>
+          }
+
+          }
+          @if (!isCollapsed(envName)) {
+          <!-- Footer -->
+          @if (getEnvironment(envName); as env) {
+            <div class="card-footer">
+              <a [href]="env.url" target="_blank" rel="noopener noreferrer" class="open-env-link">
+                ↗ Open Environment
+              </a>
+              @if (env.ui_deployment_branch && env.ui_deployment_branch !== 'NA' && env.ui_deployment_branch !== 'Overridden_By_Platform') {
+                &nbsp;|&nbsp;
+                <a [href]="'https://mobile1.qa.bmo.com/apps/CDB/' + env.ui_deployment_branch + '/latest/'" target="_blank" rel="noopener noreferrer" class="open-env-link">
+                  ↗ Latest mobile build
+                </a>
+              }
+              @if (env.ui_config && env.ui_config !== 'NA') {
+                &nbsp;|&nbsp;
+                <a [href]="env.ui_config" target="_blank" rel="noopener noreferrer" class="open-env-link">
+                  ↗ View UI config file
+                </a>
+              }
+              @if (env.bos_config && env.bos_config !== 'NA') {
+                &nbsp;|&nbsp;
+                <a [href]="env.bos_config" target="_blank" rel="noopener noreferrer" class="open-env-link">
+                  ↗ View BOS config files
+                </a>
+              }
+              @if (env.application_logs && env.application_logs !== 'NA') {
+                &nbsp;|&nbsp;
+                <a [href]="env.application_logs" target="_blank" rel="noopener noreferrer" class="open-env-link">
+                  ↗ View Application Logs
+                </a>
+              }
+                &nbsp;|&nbsp;
+                <a class="open-env-link" (click)="openFlagsModal(envName)">
+                  ↗ View LaunchDarkly Flags
+                </a>
+              
+              <!-- Admin Edit Button -->
+              @if (isUserAdmin) {
+                <!-- Super Admin Delete Button -->
+                @if (isUserSuperAdmin) {
+                  <button 
+                    class="delete-btn" 
+                    (click)="openDeleteConfirmation(envName)"
+                    [disabled]="isDeleting && deletingEnvironment === envName"
+                    title="Delete environment permanently">
+                    @if (isDeleting && deletingEnvironment === envName) {
+                      <span class="loading-spinner small"></span>
+                      Deleting...
+                    } @else {
+                      <i class="bi bi-trash-fill"></i>
+                      Delete
+                    }
+                  </button>
+                }
+                <button 
+                  class="edit-btn" 
+                  (click)="openEditModal(envName)"
+                  title="Edit environment details">
+                  <i class="bi bi-pencil-fill"></i>
+                  Edit
+                </button>
+              }
+            </div>
+          }
+          }
+        </div>
+      }
+    </div>
+  }
+  </div>
+
+   @if (isUserAdmin) {
+      <button 
+        class="btn btn-primary add-env-btn" 
+        (click)="openCreateModal()">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        Add Environment
+      </button>
+    }
+  }
+</div>
+
+@if (selectedFlagsEnvironment; as selectedEnv) {
+  @if (getEnvironment(selectedEnv); as env) {
+    <div class="modal-overlay" (click)="closeFlagsModal()">
+      <div class="modal-container"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="flags-title"
+           (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h3 id="flags-title">LaunchDarkly Flags: {{ selectedEnv }}</h3>
+          <button type="button" class="modal-close-btn"
+                  aria-label="Close" (click)="closeFlagsModal()">✕</button>
+        </div>
+
+        <div class="modal-content flags-modal">
+          @if (isFlagsLoading) {
+            <p>Loading flags...</p>
+            } @else if (flagsResult; as result) {
+            @if (result.status === 'success') {
+              @let filteredFlags = filterFlags(result.flags);
+              <!-- Search Bar Section -->
+              <div class="search-container flags-search">
+                <div class="search-input-wrapper">
+                  <i class="bi bi-search search-icon" aria-hidden="true"></i>
+                  <input 
+                    type="text" 
+                    class="search-input"
+                    placeholder="Search by name or tag"
+                    [(ngModel)]="flagSearch"
+                    #searchInput>
+                  @if (flagSearch) {
+                    <button 
+                      type="button" 
+                      class="search-clear-btn"
+                      aria-label="Clear search"
+                      (click)="flagSearch = ''; searchInput.focus()"
+                      title="Clear search">
+                      <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                  }
+                </div>
+              </div>
+              @if (filteredFlags.length === 0) {
+                <p>No matching flags found.</p>
+              } @else {
+                <table>
+                <thead><tr><th>Name</th><th>State</th><th>Added By</th><th>Created Date</th><th>Tags</th></tr></thead>
+                <tbody>
+                  @for (flag of filteredFlags; track flag.key) {
+                  <tr>
+                    <td>{{ flag.name }}</td>
+                    <td><span class="flag-state"
+                      [ngClass]="{
+                        'flag-on': flag.state?.toUpperCase() === 'ON',
+                        'flag-off': flag.state?.toUpperCase() === 'OFF'
+                      }">
+                      {{ flag.state }}
+                    </span></td>
+                      <td>{{ flag.maintainer }}</td>
+                      <td>{{ flag.createdAt | date:'dd-MMM-yyyy' }}</td>
+                      <td>{{ flag.tags.join(', ') }}</td>
+                  </tr>
+                }
+                </tbody>
+              </table>
+              }
+              <p>Showing {{ filteredFlags.length }} of {{ result.flags.length }} flags</p>
+            } @else if (result.status === 'error') {
+              <p class="error-message">{{ result.message }}</p>
+            } @else {
+              <p>LaunchDarkly is not configured for this environment.</p>
+            }
+          } @else {
+            <p>Flag data is not available yet.</p>
+          }
+        </div>
+      </div>
+    </div>
+  }
+}
+
+<!-- Edit/Create Environment Modal -->
+@if (isEditModalOpen) {
+  <div class="modal-overlay" (click)="closeEditModal()">
+    <div class="modal-container" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>
+          @if (isCreateMode) {
+            Add New Environment
+          } @else {
+            Edit Environment: {{ editingEnvironment }}
+          }
+        </h3>
+        <button class="modal-close-btn" (click)="closeEditModal()">✕</button>
+      </div>
+      
+      <div class="modal-content">
+        @if (error) {
+          <div class="error-message">
+            {{ error }}
+          </div>
+        }
+        
+        <form class="edit-form" (ngSubmit)="saveEnvironment()">
+          <div class="form-grid">
+            @for (fieldKey of getObjectKeys(editForm); track fieldKey) {
+              <div class="form-group" [class.full-width]="fieldKey === 'envName'">
+                <label [for]="'edit-' + fieldKey">
+                  {{ getFieldLabel(fieldKey) }}
+                  @if (isRequiredField(fieldKey)) {
+                    <span class="required-indicator">*</span>
+                  }
+                </label>
+                @if (fieldKey === 'envName') {
+                  <input
+                    type="text"
+                    [id]="'edit-' + fieldKey"
+                    class="form-control"
+                    [(ngModel)]="editForm[fieldKey]"
+                    [name]="fieldKey"
+                    [placeholder]="'Enter environment name (e.g., QA13, QA14_Blue)'"
+                    [readonly]="!isCreateMode">
+                } @else if (fieldKey === 'url' || fieldKey === 'ui_config' || fieldKey.includes('_job')) {
+                  <input
+                    type="url"
+                    [id]="'edit-' + fieldKey"
+                    class="form-control"
+                    [(ngModel)]="editForm[fieldKey]"
+                    [name]="fieldKey"
+                    [placeholder]="'Enter ' + getFieldLabel(fieldKey).toLowerCase()">
+                } @else {
+                  <input
+                    type="text"
+                    [id]="'edit-' + fieldKey"
+                    class="form-control"
+                    [(ngModel)]="editForm[fieldKey]"
+                    [name]="fieldKey"
+                    [placeholder]="'Enter ' + getFieldLabel(fieldKey).toLowerCase()">
+                }
+              </div>
+            }
+          </div>
+        </form>
+      </div>
+      
+      <div class="modal-footer">
+        <button 
+          type="button" 
+          class="btn btn-secondary" 
+          (click)="closeEditModal()"
+          [disabled]="isUpdating">
+          Cancel
+        </button>
+        <button 
+          type="button" 
+          class="btn btn-primary" 
+          (click)="saveEnvironment()"
+          [disabled]="isUpdating">
+          @if (isUpdating) {
+            <span class="loading-spinner small"></span>
+            @if (isCreateMode) {
+              Creating...
+            } @else {
+              Updating...
+            }
+          } @else {
+            @if (isCreateMode) {
+              Create Environment
+            } @else {
+              Update Environment
+            }
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+}
