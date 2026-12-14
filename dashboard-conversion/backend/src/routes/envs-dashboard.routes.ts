@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import axios from 'axios';
 import envsDashboardService from '../services/envs-dashboard.service';
 import { requireAuth, requireSuperAdmin } from '../middleware/auth';
 import { getLaunchDarklyFlags } from '../services/launchdarkly.service';
@@ -119,7 +120,21 @@ router.get('/environment/:envName/flags', async (req: Request, res: Response) =>
 
    
   } catch (error) {
-    console.error('LaunchDarkly fetch failed!');
+    if (axios.isAxiosError(error)) {
+      // Log request/response details only — never error.config (contains the Authorization header).
+      console.error('[LaunchDarkly] Request failed', {
+        method: error.config?.method?.toUpperCase(),
+        url: error.config?.url,
+        code: error.code,
+        status: error.response?.status,
+        statusText: error.response?.statusText,
+        data: error.response?.data,
+        message: error.message,
+      });
+    } else {
+      // Non-HTTP failures: missing env config, Zod schema mismatch, bad environment URL, etc.
+      console.error('[LaunchDarkly] Fetch failed', error);
+    }
     res.status(500).json({ error: 'Unable to load LaunchDarkly flags.' });
   }
 });
