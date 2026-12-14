@@ -1,6 +1,28 @@
 import axios from 'axios';
 import { z } from 'zod';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import config from '../config';
 import { JsonValue, LaunchDarklyFlag } from '../models/environment.models';
+
+// ── Proxy setup ──────────────────────────────────────────────────────
+// Only activated when PROXY_TARGET is configured. Uses LaunchDarkly-specific
+// proxy credentials (LAUNCHDARKLY_PROXY_USERNAME / LAUNCHDARKLY_PROXY_PASSWORD)
+// with a fallback to the shared config.proxy credentials.
+
+const proxyAgent: HttpsProxyAgent<string> | null = (() => {
+  const target = config.proxy?.target;
+  if (!target) return null;
+
+  const username = process.env.LAUNCHDARKLY_PROXY_USERNAME || config.proxy.username || '';
+  const password = process.env.LAUNCHDARKLY_PROXY_PASSWORD || config.proxy.password || '';
+  const proxyUrl = `http://${username}:${password}@${target}`;
+  return new HttpsProxyAgent(proxyUrl);
+})();
+
+/** Axios instance for LaunchDarkly API calls. Routes through the corporate proxy when configured. */
+const httpClient = axios.create({
+  ...(proxyAgent && { httpsAgent: proxyAgent, proxy: false }),
+});
 
 const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
   z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)]),
@@ -42,7 +64,7 @@ export async function getFlags(envName: string, hostname: string) {
     throw new Error('LaunchDarkly API URL or token is not configured');
   }
 
-  const response = await axios.post(
+  const response = await httpClient.post(
     apiUrl!,
     {
       kind: 'environment',
@@ -74,7 +96,7 @@ export async function getFlagMetadata() {
   let offset = 0;
 
   while (true) {
-    const response = await axios.get(envUrl, {
+    const response = await httpClient.get(envUrl, {
       headers: {
         Authorization: token,
       },
