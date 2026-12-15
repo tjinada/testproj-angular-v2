@@ -21,3 +21,9 @@ curl -sv -o /dev/null -w '%{http_code}\n' -X POST \
 curl -sv -o /dev/null -w '%{http_code}\n' --proxy "http://$USER:$PASS@$PROXY_TARGET" -X POST \
   https://app.launchdarkly.com/api/v2/projects/CDB/environments/qa/flags/evaluate \
   -H "Authorization: $LAUNCHDARKLY_API_TOKEN" -H 'Content-Type: application/json' -d '{}'
+
+
+  curl -s --proxy "http://EBCSWG.bmogc.net:8080" --proxy-user "tjinada:<pw>" \
+  -X POST "$LAUNCHDARKLY_URL" -H "Authorization: $LAUNCHDARKLY_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"kind":"environment","key":"QA10","hostname":"blue.www.olb-qa10.dev.bmo.com","role":"RNC","channel":"OLB"}'
