@@ -8,9 +8,11 @@ import { JsonValue, LaunchDarklyFlag } from '../models/environment.models';
 // Only activated when PROXY_TARGET is configured. Uses LaunchDarkly-specific
 // proxy credentials (LAUNCHDARKLY_PROXY_USERNAME / LAUNCHDARKLY_PROXY_PASSWORD)
 // with a fallback to the shared config.proxy credentials.
+// Set LAUNCHDARKLY_PROXY_DISABLED=true (local .env only) to call LaunchDarkly
+// directly while other services keep using PROXY_TARGET.
 
 const proxyAgent: HttpsProxyAgent<string> | null = (() => {
-  const target = config.proxy?.target;
+  const target = process.env.LAUNCHDARKLY_PROXY_DISABLED === 'true' ? '' : config.proxy?.target;
   if (!target) return null;
 
   const username = process.env.LAUNCHDARKLY_PROXY_USERNAME || config.proxy.username || '';
