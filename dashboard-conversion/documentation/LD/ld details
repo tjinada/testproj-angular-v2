@@ -367,3 +367,23 @@ Checklist
 ☐ Retrofit: default true and env conditions removed in QA, then PROD
 
 ☐ Code reference removed and flag archived
+
+
+Runtime (what the app does)
+
+Customer logs in.
+CDB calls getDarId and gets the customer's DAR ID.
+CDB saves the DAR ID in local storage.
+On the next load, CDB reads the stored DAR ID and passes it to LD as the customer's identity.
+LD checks whether that DAR ID is in a pilot and turns the feature on or off.
+
+Pilot setup (how a customer gets into a pilot)
+
+The business picks a pilot customer, identified by ECIF ID or card number.
+Someone with CAD access looks up the DAR ID:
+From an ECIF ID: ECIF → DAR ID, one table lookup.
+From a card number: card → account → customer → ECIF → DAR ID, and the card-to-account step isn't worked out yet.
+The DAR ID gets added to the pilot targeting in LD.
+Next time that customer loads CDB, they get the pilot feature.
+
+In one line: card or ECIF → (CAD lookup) → DAR ID → LD targeting → feature on for that customer.
