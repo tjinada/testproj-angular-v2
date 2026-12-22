@@ -100,3 +100,18 @@ Description: Can toggle and update targeting on PROD flags tagged businessAction
     ]
   }
 ]
+
+
+
+Team	Roles	Role attributes
+CDB Platform Release Team	view-project, PROJECT: Create Flags + Edit Metadata, PROJECT: Update Flag Variations, QA: Update Targeting, PROD: Update Targeting, PROD: Approve Changes	projects: CDB, qa-environments: qa, prod-environments: prod
+CDB: Feature Developers (DA)	view-project, PROJECT: Create Flags + Edit Metadata, QA: Update Targeting, QA: Manage Segments	projects: CDB, qa-environments: qa
+CDB: QA Team	view-project, QA: Update Targeting	projects: CDB, qa-environments: qa
+CDB: Business Team	view-project, PROD: Business Update Targeting (businessActionable flags only)	projects: CDB, prod-environments: prod
+
+
+PROD approval flow
+Approval required on all flags and segments, at least 1 approver, no self-approval, and a decline blocks apply.
+Platform A requests a change and Platform B approves it.
+Business on a tagged flag changes it directly through bypassRequiredApproval, pending change management sign-off.
+When Business needs a change on an untagged flag, they raise a Jira ticket, Platform makes the change, and another Platform member approves.
