@@ -63,3 +63,121 @@ while read -r FLAG; do
   sleep 1            # pace requests to avoid hitting the limit
 done < retry.txt | tee retry-results.log
 rm -f headers.tmp
+
+
+Full script to migrate all flags with hostname conditions
+
+#!/usr/bin/env bash
+# ld-promote.sh — copy flag targeting from QA to PROD (LaunchDarkly, project CDB)
+#
+# Usage:
+#   ./ld-promote.sh --all                      # every flag in JSON_FILE
+#   ./ld-promote.sh --first 10                 # first N flags in JSON_FILE
+#   ./ld-promote.sh --flag MANAGE_PASSKEYS     # one flag (repeat --flag for more)
+#   ./ld-promote.sh --list flags.txt           # flag keys from a file, one per line
+#   add --dry-run to any of the above to see what would be copied without calling the API
+#
+# The PROD on/off state is never changed (updateOn is excluded).
+# Results are written to RESULTS_LOG.
+
+set -euo pipefail
+
+# ---------- settings ----------
+JSON_FILE="ld_flags.json"           # LaunchDarkly export (GET /api/v2/flags/CDB?env=qa&env=prod&summary=0)
+PROJECT="CDB"
+SOURCE_ENV="qa"
+TARGET_ENV="prod"
+COMMENT="Promote QA → PROD (SSFFLAGS-XXX)"
+PAUSE_SECONDS=1                     # pause between calls, to stay under the rate limit
+MAX_RETRIES=5                       # retries per flag on HTTP 429
+RESULTS_LOG="promote-results.log"
+# ------------------------------
+
+MODE="" ; N=0 ; LIST_FILE="" ; FLAGS=() ; DRY_RUN=false
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --all)     MODE="all"; shift ;;
+    --first)   MODE="first"; N="${2:?--first needs a number}"; shift 2 ;;
+    --flag)    MODE="flag"; FLAGS+=("${2:?--flag needs a flag key}"); shift 2 ;;
+    --list)    MODE="list"; LIST_FILE="${2:?--list needs a file}"; shift 2 ;;
+    --dry-run) DRY_RUN=true; shift ;;
+    *)         usage ;;
+  esac
+done
+[[ -z "$MODE" ]] && usage
+command -v jq >/dev/null || { echo "jq is required (brew install jq)"; exit 1; }
+
+# ---------- build the flag list ----------
+case "$MODE" in
+  all)   mapfile_keys=$(jq -r '.items[].key' "$JSON_FILE") ;;
+  first) mapfile_keys=$(jq -r --argjson n "$N" '.items[:$n][].key' "$JSON_FILE") ;;
+  flag)  mapfile_keys=$(printf '%s\n' "${FLAGS[@]}") ;;
+  list)  mapfile_keys=$(grep -v '^[[:space:]]*$' "$LIST_FILE" | tr -d '\r') ;;
+esac
+KEYS=()
+while IFS= read -r k; do [[ -n "$k" ]] && KEYS+=("$k"); done <<< "$mapfile_keys"
+[[ ${#KEYS[@]} -eq 0 ]] && { echo "No flags selected."; exit 1; }
+
+# ---------- safety check: flags already ON in the target env ----------
+selected_json=$(printf '%s\n' "${KEYS[@]}" | jq -R . | jq -s .)
+ON_FLAGS=$(jq -r --argjson sel "$selected_json" --arg env "$TARGET_ENV" \
+  '.items[] | select(.key as $k | $sel | index($k)) | select(.environments[$env].on == true) | .key' "$JSON_FILE")
+MISSING=$(jq -r --argjson sel "$selected_json" \
+  '[.items[].key] as $all | $sel[] | select(. as $k | $all | index($k) | not)' "$JSON_FILE")
+
+echo "Flags selected: ${#KEYS[@]}  (source: $SOURCE_ENV → target: $TARGET_ENV, file: $JSON_FILE)"
+[[ -n "$MISSING" ]] && { echo; echo "Not found in $JSON_FILE (will still be attempted):"; echo "$MISSING" | sed 's/^/  /'; }
+if [[ -n "$ON_FLAGS" ]]; then
+  echo
+  echo "WARNING: these flags are ON in $TARGET_ENV — QA's rules would take effect immediately:"
+  echo "$ON_FLAGS" | sed 's/^/  /'
+fi
+
+if $DRY_RUN; then
+  echo; echo "Dry run — would copy:"; printf '  %s\n' "${KEYS[@]}"; exit 0
+fi
+
+echo
+read -rp "Proceed with copying ${#KEYS[@]} flag(s)? [y/N] " answer
+[[ "$answer" =~ ^[Yy]$ ]] || { echo "Cancelled."; exit 0; }
+read -rsp "LD API token: " TOKEN; echo
+
+# ---------- copy ----------
+HEADERS_TMP=$(mktemp)
+trap 'rm -f "$HEADERS_TMP"' EXIT
+
+copy_flag() {
+  local flag=$1 attempt=1 code wait
+  while :; do
+    code=$(curl -s -o /dev/null -D "$HEADERS_TMP" -w "%{http_code}" -X POST \
+      -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
+      "https://app.launchdarkly.com/api/v2/flags/$PROJECT/$flag/copy" \
+      -d "$(jq -n --arg s "$SOURCE_ENV" --arg t "$TARGET_ENV" --arg c "$COMMENT" \
+            '{source:{key:$s}, target:{key:$t}, excludedActions:["updateOn"], comment:$c}')")
+    if [[ "$code" == "429" && $attempt -lt $MAX_RETRIES ]]; then
+      wait=$(grep -i '^retry-after:' "$HEADERS_TMP" | tr -dc '0-9'); wait=${wait:-5}
+      echo "  429 on $flag — waiting ${wait}s (attempt $attempt)" >&2
+      sleep "$wait"; ((attempt++))
+    else
+      echo "$code  $flag"; return
+    fi
+  done
+}
+
+: > "$RESULTS_LOG"
+for flag in "${KEYS[@]}"; do
+  copy_flag "$flag" | tee -a "$RESULTS_LOG"
+  sleep "$PAUSE_SECONDS"
+done
+
+ok=$(grep -c '^200 ' "$RESULTS_LOG" || true)
+failed=$(grep -vc '^200 ' "$RESULTS_LOG" || true)
+echo
+echo "Done: $ok succeeded, $failed failed. Results in $RESULTS_LOG"
+if [[ "$failed" -gt 0 ]]; then
+  awk '$1 != "200" {print $2}' "$RESULTS_LOG" > retry.txt
+  echo "Failed flags saved to retry.txt — re-run with: ./ld-promote.sh --list retry.txt"
+fi
