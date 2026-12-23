@@ -30,3 +30,36 @@ jq -r '
   | select((.attribute | test("host"; "i")) or any(.values[]?; tostring | test("bmo\\.com"; "i")))
   | [$flag, $rule, (.contextKind // "user"), .attribute, (.values | join(" "))]
   | @tsv' ld_flags.json | column -t -s $'\t'
+
+
+MIgrate with pauses to handle 429s
+
+#!/usr/bin/env bash
+set -euo pipefail
+read -rsp "LD API token: " TOKEN; echo
+
+copy_flag() {
+  local FLAG=$1 attempt=1 code
+  while :; do
+    code=$(curl -s -o /dev/null -D headers.tmp -w "%{http_code}" -X POST \
+      -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
+      "https://app.launchdarkly.com/api/v2/flags/CDB/$FLAG/copy" \
+      -d "{\"source\":{\"key\":\"qa\"},\"target\":{\"key\":\"prod\"},
+           \"excludedActions\":[\"updateOn\"],
+           \"comment\":\"Promote QA → PROD (SSFFLAGS-XXX)\"}")
+    if [[ "$code" == "429" && $attempt -lt 5 ]]; then
+      wait=$(grep -i '^retry-after:' headers.tmp | tr -dc '0-9'); wait=${wait:-5}
+      echo "  429 on $FLAG, waiting ${wait}s (attempt $attempt)" >&2
+      sleep "$wait"; ((attempt++))
+    else
+      echo "$code  $FLAG"; return
+    fi
+  done
+}
+
+while read -r FLAG; do
+  [[ -z "$FLAG" ]] && continue
+  copy_flag "$FLAG"
+  sleep 1            # pace requests to avoid hitting the limit
+done < retry.txt | tee retry-results.log
+rm -f headers.tmp
