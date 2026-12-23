@@ -409,11 +409,14 @@ flag-defaults.csv with these columns: flag, qa_off, qa_default, prod_off, prod_d
 Sort both files by flag key. Don't change the input file. When done, print how many flags were processed and list any flags where the off value differs between QA and PROD.
 
 
-jq 'reduce .items[] as $f ({}; .[$f.key] = {
-  qa:   { off: $f.variations[$f.environments.qa.offVariation].value,
-          default: (if $f.environments.qa.fallthrough.rollout then "rollout"
-                    else $f.variations[$f.environments.qa.fallthrough.variation].value end) },
-  prod: { off: $f.variations[$f.environments.prod.offVariation].value,
-          default: (if $f.environments.prod.fallthrough.rollout then "rollout"
-                    else $f.variations[$f.environments.prod.fallthrough.variation].value end) }
+jq '
+def val($f; $i): if $i == null then null else $f.variations[$i].value end;
+def envdefaults($f; $e):
+  ($f.environments[$e] // {}) as $env
+  | { off: val($f; $env.offVariation),
+      default: (if $env.fallthrough.rollout then "rollout"
+                else val($f; $env.fallthrough.variation) end) };
+reduce .items[] as $f ({}; .[$f.key] = {
+  qa:   envdefaults($f; "qa"),
+  prod: envdefaults($f; "prod")
 })' ld-flags.json > flag-defaults.json
