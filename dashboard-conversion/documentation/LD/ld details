@@ -420,3 +420,42 @@ reduce .items[] as $f ({}; .[$f.key] = {
   qa:   envdefaults($f; "qa"),
   prod: envdefaults($f; "prod")
 })' ld-flags.json > flag-defaults.json
+
+Goal: build LaunchDarkly API requests that promote flag targeting from the QA environment to PROD for project CDB, but where QA and current PROD behaviour differ, PROD wins. Do NOT call the LaunchDarkly API — only generate files for review.
+
+Inputs in this folder:
+- ld_flags.json — LaunchDarkly export (GET /api/v2/flags/CDB?env=qa&env=prod&summary=0). Each flag has variations[] (each with _id and value) and environments.qa / environments.prod (on, offVariation, fallthrough, rules[], targets[]).
+- launchdarkly_PROD_object.json — current production behaviour (source of truth for PROD values).
+- prod_vs_qa_comparison.csv — previous comparison; rows marked MISMATCH are where PROD differs from QA.
+First, inspect these files and tell me how you are mapping launchdarkly_PROD_object.json to flag keys and rule conditions (roles, channels). Stop and ask if the mapping is unclear.
+
+For each flag, build the desired PROD config:
+1. Start from the QA targeting rules.
+2. Remove any clause that targets a specific QA environment (e.g. "environment hostname" or environment context key such as QA5). Drop a rule entirely if it only targets QA environments.
+3. Where the flag is a MISMATCH, use the PROD values (roles, channels, on/off intent) from launchdarkly_PROD_object.json instead of QA's.
+4. Default rule (fallthrough) = the variation whose value is false.
+5. Off variation = the variation whose value is false.
+6. Do NOT change the flag's on/off state in PROD.
+7. Skip (and list for manual review) any flag that is not boolean, uses a percentage rollout, or has conditions you can't map.
+
+Output 1 — promote-to-prod.json: an array, one entry per flag:
+{
+  "flagKey": "<key>",
+  "method": "PATCH",
+  "url": "https://app.launchdarkly.com/api/v2/flags/CDB/<key>",
+  "headers": { "Content-Type": "application/json; domain-model=launchdarkly.semanticpatch" },
+  "body": {
+    "environmentKey": "prod",
+    "comment": "Promote QA → PROD (prod values preserved where mismatched)",
+    "instructions": [
+      { "kind": "replaceRules", "rules": [ { "description": "...", "clauses": [ { "contextKind": "...", "attribute": "...", "op": "in", "values": [...], "negate": false } ], "variationId": "<_id>" } ] },
+      { "kind": "updateFallthroughVariationOrRollout", "variationId": "<_id of false>" },
+      { "kind": "updateOffVariation", "variationId": "<_id of false>" }
+    ]
+  }
+}
+Use variation _id values from ld_flags.json — never indexes. Validate every variationId exists on that flag.
+
+Output 2 — promote-to-prod-report.md: one section per flag showing current PROD config vs proposed PROD config, what came from QA, what was overridden by PROD values, which clauses were dropped, and a final list of skipped flags with reasons.
+
+Sort by flag key. Do not modify the input files.
