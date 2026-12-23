@@ -1,0 +1,18 @@
+Migrage 10 flags 
+
+#!/usr/bin/env bash
+set -euo pipefail
+read -rsp "LD API token: " TOKEN; echo
+
+jq -r '.items[:10][].key' ld_flags.json | while read -r FLAG; do
+  code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+    -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
+    "https://app.launchdarkly.com/api/v2/flags/CDB/$FLAG/copy" \
+    -d "{\"source\":{\"key\":\"qa\"},\"target\":{\"key\":\"prod\"},
+         \"excludedActions\":[\"updateOn\"],
+         \"comment\":\"Test promote QA → PROD (SSFFLAGS-XXX)\"}")
+  echo "$code  $FLAG"
+done | tee copy-test-results.log
+
+
+printf '%s\n' MANAGE_PASSKEYS TAX_PAYMENT_FILING BENEFITS_HUB | while read -r FLAG; do
