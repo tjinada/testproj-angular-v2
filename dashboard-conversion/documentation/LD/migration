@@ -20,3 +20,13 @@ printf '%s\n' MANAGE_PASSKEYS TAX_PAYMENT_FILING BENEFITS_HUB | while read -r FL
 check current status 
 
 jq -r '.items[:10][] | select(.environments.prod.on) | .key' ld_flags.json
+
+check if a flag has hostname conditions
+
+jq -r '
+  .items[:100][] | .key as $flag
+  | (.environments.qa.rules // [])[] | (.description // "(no name)") as $rule
+  | .clauses[]
+  | select((.attribute | test("host"; "i")) or any(.values[]?; tostring | test("bmo\\.com"; "i")))
+  | [$flag, $rule, (.contextKind // "user"), .attribute, (.values | join(" "))]
+  | @tsv' ld_flags.json | column -t -s $'\t'
