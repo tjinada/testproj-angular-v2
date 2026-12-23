@@ -16,3 +16,7 @@ done | tee copy-test-results.log
 
 
 printf '%s\n' MANAGE_PASSKEYS TAX_PAYMENT_FILING BENEFITS_HUB | while read -r FLAG; do
+
+check current status 
+
+jq -r '.items[:10][] | select(.environments.prod.on) | .key' ld_flags.json
