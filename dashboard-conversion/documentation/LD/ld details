@@ -387,3 +387,23 @@ The DAR ID gets added to the pilot targeting in LD.
 Next time that customer loads CDB, they get the pilot feature.
 
 In one line: card or ECIF → (CAD lookup) → DAR ID → LD targeting → feature on for that customer.
+
+
+I have a LaunchDarkly API response saved as ld-flags.json (from GET /api/v2/flags/CDB?env=qa&env=prod&summary=0). Write and run a small script that builds a mapping from flag key to default values.
+
+How the data is structured:
+
+Each flag is in items[], and its key is items[].key.
+items[].variations[] is the list of possible values. Each entry has a value field.
+For each environment (qa and prod), items[].environments.<env>.offVariation and items[].environments.<env>.fallthrough.variation are indexes into variations[], not values. Look each index up to get the actual value.
+If fallthrough has a rollout instead of a variation, record it as "rollout".
+If an index is missing or null, record null.
+
+Produce two files:
+
+flag-defaults.json with this shape:
+json
+{ "FLAG_KEY": { "qa": { "off": <value>, "default": <value> }, "prod": { "off": <value>, "default": <value> } } }
+flag-defaults.csv with these columns: flag, qa_off, qa_default, prod_off, prod_default. Write JSON values (objects and strings) as compact JSON text.
+
+Sort both files by flag key. Don't change the input file. When done, print how many flags were processed and list any flags where the off value differs between QA and PROD.
