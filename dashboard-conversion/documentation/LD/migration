@@ -150,19 +150,26 @@ HEADERS_TMP=$(mktemp)
 trap 'rm -f "$HEADERS_TMP"' EXIT
 
 copy_flag() {
-  local flag=$1 attempt=1 code wait
+  local flag=$1 attempt=1 code wait reset now
   while :; do
     code=$(curl -s -o /dev/null -D "$HEADERS_TMP" -w "%{http_code}" -X POST \
       -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
       "https://app.launchdarkly.com/api/v2/flags/$PROJECT/$flag/copy" \
       -d "$(jq -n --arg s "$SOURCE_ENV" --arg t "$TARGET_ENV" --arg c "$COMMENT" \
-            '{source:{key:$s}, target:{key:$t}, excludedActions:["updateOn"], comment:$c}')")
-    if [[ "$code" == "429" && $attempt -lt $MAX_RETRIES ]]; then
-      wait=$(grep -i '^retry-after:' "$HEADERS_TMP" | tr -dc '0-9'); wait=${wait:-5}
-      echo "  429 on $flag — waiting ${wait}s (attempt $attempt)" >&2
-      sleep "$wait"; ((attempt++))
+            '{source:{key:$s}, target:{key:$t}, excludedActions:["updateOn"], comment:$c}')") || code="000"
+    if [[ ( "$code" == "429" || "$code" == "000" ) && $attempt -lt $MAX_RETRIES ]]; then
+      # LaunchDarkly may send Retry-After (seconds) or X-Ratelimit-Reset (epoch ms); default 5s
+      wait=$( (grep -i '^retry-after:' "$HEADERS_TMP" || true) | tr -dc '0-9')
+      if [[ -z "$wait" ]]; then
+        reset=$( (grep -i '^x-ratelimit-reset:' "$HEADERS_TMP" || true) | tr -dc '0-9')
+        now=$(( $(date +%s) * 1000 ))
+        [[ -n "$reset" && "$reset" -gt "$now" ]] && wait=$(( (reset - now) / 1000 + 1 ))
+      fi
+      wait=${wait:-5}
+      echo "  $code on $flag — waiting ${wait}s (attempt $attempt)" >&2
+      sleep "$wait"; attempt=$((attempt + 1))
     else
-      echo "$code  $flag"; return
+      echo "$code  $flag"; return 0
     fi
   done
 }
