@@ -188,3 +188,167 @@ if [[ "$failed" -gt 0 ]]; then
   awk '$1 != "200" {print $2}' "$RESULTS_LOG" > retry.txt
   echo "Failed flags saved to retry.txt — re-run with: ./ld-promote.sh --list retry.txt"
 fi
+
+
+Turn ON Flags in PROD (except those on a keep-off list)
+
+#!/usr/bin/env bash
+# ld-toggle.sh — turn LaunchDarkly flags ON in an environment, except flags on a keep-off list
+#
+# Usage:
+#   ./ld-toggle.sh --all                      # every flag in JSON_FILE
+#   ./ld-toggle.sh --first 10                 # first N flags in JSON_FILE
+#   ./ld-toggle.sh --flag MANAGE_PASSKEYS     # one flag (repeat --flag for more)
+#   ./ld-toggle.sh --list flags.txt           # flag keys from a file, one per line
+#   add --dry-run to any of the above to see the plan without calling the API
+#
+# Flags listed in KEEP_OFF_FILE are never turned on. If one of them is currently ON,
+# it is turned OFF. The script stops if KEEP_OFF_FILE has a key that isn't in JSON_FILE
+# (a typo there would otherwise let that flag be turned on).
+
+set -euo pipefail
+
+# ---------- settings ----------
+JSON_FILE="prod_flags_full.json"     # fresh export: GET /api/v2/flags/CDB?env=prod&summary=0 (all pages merged)
+KEEP_OFF_FILE="keep-off.txt"         # flag keys that must stay OFF, one per line
+PROJECT="CDB"
+TARGET_ENV="prod"
+COMMENT="Turn on in PROD (SSFFLAGS-XXX)"
+PAUSE_SECONDS=1
+MAX_RETRIES=5
+RESULTS_LOG="toggle-results.log"
+# ------------------------------
+
+MODE="" ; N=0 ; LIST_FILE="" ; FLAGS=() ; DRY_RUN=false
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --all)     MODE="all"; shift ;;
+    --first)   MODE="first"; N="${2:?--first needs a number}"; shift 2 ;;
+    --flag)    MODE="flag"; FLAGS+=("${2:?--flag needs a flag key}"); shift 2 ;;
+    --list)    MODE="list"; LIST_FILE="${2:?--list needs a file}"; shift 2 ;;
+    --dry-run) DRY_RUN=true; shift ;;
+    *)         usage ;;
+  esac
+done
+[[ -z "$MODE" ]] && usage
+command -v jq >/dev/null || { echo "jq is required (brew install jq)"; exit 1; }
+[[ -f "$JSON_FILE" ]] || { echo "JSON_FILE not found: $JSON_FILE"; exit 1; }
+[[ -f "$KEEP_OFF_FILE" ]] || { echo "KEEP_OFF_FILE not found: $KEEP_OFF_FILE (create it, even if empty)"; exit 1; }
+
+to_json_array() { { tr -d '\r' | sed 's/[[:space:]]*$//' | grep -v '^$' || true; } | jq -R . | jq -s .; }
+
+# ---------- selected flags ----------
+case "$MODE" in
+  all)   SELECTED=$(jq '[.items[].key]' "$JSON_FILE") ;;
+  first) SELECTED=$(jq --argjson n "$N" '[.items[:$n][].key]' "$JSON_FILE") ;;
+  flag)  SELECTED=$(printf '%s\n' "${FLAGS[@]}" | to_json_array) ;;
+  list)  SELECTED=$(to_json_array < "$LIST_FILE") ;;
+esac
+KEEP_OFF=$( (cat "$KEEP_OFF_FILE"; echo) | to_json_array)
+
+# ---------- guard: every keep-off key must exist ----------
+BAD_KEEP=$(jq -r --argjson k "$KEEP_OFF" '[.items[].key] as $all | $k[] | select(. as $x | $all | index($x) | not)' "$JSON_FILE")
+if [[ -n "$BAD_KEEP" ]]; then
+  echo "STOP: these keys in $KEEP_OFF_FILE are not in $JSON_FILE (typo or wrong file?):"
+  echo "$BAD_KEEP" | sed 's/^/  /'
+  echo "Fix $KEEP_OFF_FILE and run again. Nothing was changed."
+  exit 1
+fi
+
+# ---------- plan ----------
+PLAN=$(jq -c --argjson sel "$SELECTED" --argjson keep "$KEEP_OFF" --arg env "$TARGET_ENV" '
+  def val($f; $i): if $i == null then null else $f.variations[$i].value end;
+  [ .items[] | select(.key as $k | $sel | index($k)) | . as $f | ($f.environments[$env] // {}) as $e
+    | {
+        key,
+        on: ($e.on == true),
+        keepOff: (.key as $k | $keep | index($k) != null),
+        defaultTrue: (($e.fallthrough.variation != null) and (val($f; $e.fallthrough.variation) == true)),
+        rollout: ($e.fallthrough.rollout != null),
+        hostname: any(($e.rules // [])[].clauses[]?;
+                      (.attribute | test("host"; "i")) or any(.values[]?; tostring | test("bmo\\.com"; "i")))
+      }
+    | .action = (if .keepOff then (if .on then "turnFlagOff" else "skip-already-off" end)
+                 else (if .on then "skip-already-on" else "turnFlagOn" end) end)
+  ]' "$JSON_FILE")
+
+NOT_FOUND=$(jq -r --argjson sel "$SELECTED" '[.items[].key] as $all | $sel[] | select(. as $x | $all | index($x) | not)' "$JSON_FILE")
+
+count()  { jq -r --arg a "$1" '[.[] | select(.action == $a)] | length' <<< "$PLAN"; }
+listof() { jq -r --arg a "$1" '.[] | select(.action == $a) | "  " + .key' <<< "$PLAN"; }
+
+echo "Environment: $TARGET_ENV   Data: $JSON_FILE   Keep-off list: $KEEP_OFF_FILE"
+echo
+echo "Turn ON:              $(count turnFlagOn)"
+echo "Turn OFF (keep-off):  $(count turnFlagOff)"
+echo "Already ON (skip):    $(count skip-already-on)"
+echo "Already OFF, kept off: $(count skip-already-off)"
+[[ -n "$NOT_FOUND" ]] && { echo; echo "Not in $JSON_FILE (skipped):"; echo "$NOT_FOUND" | sed 's/^/  /'; }
+
+WARN_DEFAULT=$(jq -r '.[] | select(.action == "turnFlagOn" and (.defaultTrue or .rollout)) | "  " + .key + (if .rollout then "  (percentage rollout)" else "  (default rule = true)" end)' <<< "$PLAN")
+WARN_HOST=$(jq -r '.[] | select(.action == "turnFlagOn" and .hostname) | "  " + .key' <<< "$PLAN")
+if [[ -n "$WARN_DEFAULT" ]]; then
+  echo; echo "WARNING — these will serve their default rule to every user who doesn't match a rule:"; echo "$WARN_DEFAULT"
+fi
+if [[ -n "$WARN_HOST" ]]; then
+  echo; echo "WARNING — these still have QA hostname conditions in PROD rules (those rules won't match):"; echo "$WARN_HOST"
+fi
+
+if $DRY_RUN; then
+  echo; echo "Dry run — would turn ON:";  listof turnFlagOn
+  echo;  echo "Would turn OFF:";           listof turnFlagOff
+  exit 0
+fi
+
+TOTAL=$(( $(count turnFlagOn) + $(count turnFlagOff) ))
+[[ "$TOTAL" -eq 0 ]] && { echo; echo "Nothing to change."; exit 0; }
+echo
+read -rp "Apply $TOTAL change(s) in $TARGET_ENV? Type the environment name to confirm: " answer
+[[ "$answer" == "$TARGET_ENV" ]] || { echo "Cancelled."; exit 0; }
+read -rsp "LD API token: " TOKEN; echo
+
+# ---------- apply ----------
+HEADERS_TMP=$(mktemp)
+trap 'rm -f "$HEADERS_TMP"' EXIT
+
+patch_flag() {
+  local flag=$1 kind=$2 attempt=1 code wait reset now
+  while :; do
+    code=$(curl -s -o /dev/null -D "$HEADERS_TMP" -w "%{http_code}" -X PATCH \
+      -H "Authorization: $TOKEN" \
+      -H "Content-Type: application/json; domain-model=launchdarkly.semanticpatch" \
+      "https://app.launchdarkly.com/api/v2/flags/$PROJECT/$flag" \
+      -d "$(jq -n --arg e "$TARGET_ENV" --arg c "$COMMENT" --arg k "$kind" \
+            '{environmentKey:$e, comment:$c, instructions:[{kind:$k}]}')") || code="000"
+    if [[ ( "$code" == "429" || "$code" == "000" ) && $attempt -lt $MAX_RETRIES ]]; then
+      wait=$( (grep -i '^retry-after:' "$HEADERS_TMP" || true) | tr -dc '0-9')
+      if [[ -z "$wait" ]]; then
+        reset=$( (grep -i '^x-ratelimit-reset:' "$HEADERS_TMP" || true) | tr -dc '0-9')
+        now=$(( $(date +%s) * 1000 ))
+        [[ -n "$reset" && "$reset" -gt "$now" ]] && wait=$(( (reset - now) / 1000 + 1 ))
+      fi
+      wait=${wait:-5}
+      echo "  $code on $flag — waiting ${wait}s (attempt $attempt)" >&2
+      sleep "$wait"; attempt=$((attempt + 1))
+    else
+      echo "$code  $kind  $flag"; return 0
+    fi
+  done
+}
+
+: > "$RESULTS_LOG"
+while IFS=$'\t' read -r flag kind; do
+  patch_flag "$flag" "$kind" | tee -a "$RESULTS_LOG"
+  sleep "$PAUSE_SECONDS"
+done < <(jq -r '.[] | select(.action == "turnFlagOn" or .action == "turnFlagOff") | [.key, .action] | @tsv' <<< "$PLAN")
+
+ok=$(grep -c '^200 ' "$RESULTS_LOG" || true)
+failed=$(grep -vc '^200 ' "$RESULTS_LOG" || true)
+echo
+echo "Done: $ok succeeded, $failed failed. Results in $RESULTS_LOG"
+if [[ "$failed" -gt 0 ]]; then
+  awk '$1 != "200" {print $3}' "$RESULTS_LOG" > retry.txt
+  echo "Failed flags saved to retry.txt — re-run with: ./ld-toggle.sh --list retry.txt"
+fi
